@@ -91,6 +91,18 @@ const waterChannels = [
   { rx: 0.39, ry: 0.66, rw: 0.22, h: 12, glow: "#38f2d6" },
 ];
 
+const splitterTracks = [
+  { rx: 0.14, ry: 0.48, rw: 0.30 },
+  { rx: 0.56, ry: 0.42, rw: 0.30 },
+];
+
+const waveSplitters = [
+  { trackIndex: 0, t: 0.45, angle: 0.35 },
+  { trackIndex: 1, t: 0.55, angle: -0.35 },
+];
+let activeSplitterIndex = 0;
+let draggingSplitterIndex = -1;
+
 function resize() {
   width = window.innerWidth;
   height = window.innerHeight;
@@ -104,11 +116,51 @@ window.addEventListener("resize", resize);
 window.addEventListener("pointermove", (e) => {
   pointer.targetX = (e.clientX / Math.max(width, 1) - 0.5) * 2;
   pointer.targetY = (e.clientY / Math.max(height, 1) - 0.5) * 2;
+
+  if (draggingSplitterIndex !== -1 && isPlaying) {
+    const splitter = waveSplitters[draggingSplitterIndex];
+    const track = splitterTracks[splitter.trackIndex];
+    const trackX = track.rx * width - pointer.x * 30;
+    const trackW = track.rw * width;
+    splitter.t = Math.max(0.05, Math.min(0.95, (e.clientX - trackX) / Math.max(trackW, 1)));
+  }
+});
+
+window.addEventListener("pointerdown", (e) => {
+  if (!isPlaying) return;
+  for (let i = 0; i < waveSplitters.length; i++) {
+    const s = waveSplitters[i];
+    const track = splitterTracks[s.trackIndex];
+    const sx = (track.rx + track.rw * s.t) * width - pointer.x * 30;
+    const sy = track.ry * height - pointer.y * 18;
+    if (Math.hypot(e.clientX - sx, e.clientY - sy) < 28) {
+      draggingSplitterIndex = i;
+      activeSplitterIndex = i;
+      playJumpTick();
+      break;
+    }
+  }
+});
+
+window.addEventListener("pointerup", () => {
+  draggingSplitterIndex = -1;
 });
 
 window.addEventListener("keydown", (e) => {
   if (e.code === "ArrowLeft" || e.code === "KeyA") keys.left = true;
   if (e.code === "ArrowRight" || e.code === "KeyD") keys.right = true;
+  if (e.code === "KeyQ" && isPlaying) {
+    const s = waveSplitters[activeSplitterIndex];
+    s.t = Math.max(0.05, s.t - 0.04);
+  }
+  if (e.code === "KeyE" && isPlaying) {
+    const s = waveSplitters[activeSplitterIndex];
+    s.t = Math.min(0.95, s.t + 0.04);
+  }
+  if (e.code === "Tab" && isPlaying) {
+    e.preventDefault();
+    activeSplitterIndex = (activeSplitterIndex + 1) % waveSplitters.length;
+  }
   if (e.code === "Space" || e.code === "ArrowUp" || e.code === "KeyW") {
     if (!keys.jump && isPlaying && player.onGround) {
       player.vy = -560;
@@ -262,6 +314,7 @@ instructionsBtn.addEventListener("click", () => {
     `
     <p><strong>Objective:</strong> Restore the Great Pocket Watch by synchronizing its brass gears and guiding luminous aether-water through the interferometer.</p>
     <p><strong>Movement:</strong> Use <strong>A / D</strong> or <strong>Left / Right Arrows</strong> to move, and <strong>W / Up / Space</strong> to jump across metallic platforms.</p>
+    <p><strong>Wave-Splitters:</strong> Drag splitters with the <strong>Mouse</strong>, or press <strong>Q / E</strong> to shift them along the mechanism (<strong>Tab</strong> to switch).</p>
     <p><strong>Perspective:</strong> Move your cursor to shift the parallax depth across the clockwork chamber.</p>
     <p><strong>Chronos Flow:</strong> Use the HUD slider to slow down or accelerate gear rotation and water currents.</p>
     <p><strong>Restart:</strong> Reset the clockwork cycle at any time from the Main Menu or HUD.</p>
@@ -644,6 +697,98 @@ function drawPlayer() {
   ctx.restore();
 }
 
+function drawPocketWatchInterior(cx, cy, t) {
+  ctx.save();
+  ctx.translate(cx, cy);
+  const dialR = Math.min(width, height) * 0.44;
+
+  // Outer brass case ring
+  ctx.beginPath();
+  ctx.arc(0, 0, dialR, 0, Math.PI * 2);
+  ctx.strokeStyle = "rgba(200, 155, 60, 0.25)";
+  ctx.lineWidth = 4;
+  ctx.stroke();
+
+  // Roman numerals
+  const numerals = ["XII", "III", "VI", "IX"];
+  ctx.fillStyle = "rgba(242, 210, 130, 0.32)";
+  ctx.font = "600 18px Cinzel, serif";
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  numerals.forEach((num, idx) => {
+    const a = (idx * Math.PI) / 2 - Math.PI / 2;
+    ctx.fillText(num, Math.cos(a) * (dialR - 22), Math.sin(a) * (dialR - 22));
+  });
+
+  // Oscillating balance wheel
+  ctx.save();
+  ctx.rotate(Math.sin(t * 2.1) * 0.65);
+  ctx.beginPath();
+  ctx.arc(0, 0, 56, 0, Math.PI * 2);
+  ctx.strokeStyle = "rgba(200, 155, 60, 0.35)";
+  ctx.lineWidth = 3;
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.moveTo(-56, 0);
+  ctx.lineTo(56, 0);
+  ctx.moveTo(0, -56);
+  ctx.lineTo(0, 56);
+  ctx.stroke();
+  ctx.restore();
+
+  ctx.restore();
+}
+
+function drawWaveSplitters(t) {
+  splitterTracks.forEach((track) => {
+    const tx = track.rx * width - pointer.x * 30;
+    const ty = track.ry * height - pointer.y * 18;
+    const tw = track.rw * width;
+
+    // Mechanical rail channel
+    ctx.fillStyle = "#1a2433";
+    ctx.fillRect(tx, ty - 4, tw, 8);
+    ctx.strokeStyle = "rgba(200, 155, 60, 0.55)";
+    ctx.lineWidth = 1.5;
+    ctx.strokeRect(tx, ty - 4, tw, 8);
+  });
+
+  waveSplitters.forEach((s, idx) => {
+    const track = splitterTracks[s.trackIndex];
+    const sx = (track.rx + track.rw * s.t) * width - pointer.x * 30;
+    const sy = track.ry * height - pointer.y * 18;
+    const isActive = idx === activeSplitterIndex;
+
+    // Refracted aether wave beams
+    ctx.save();
+    ctx.strokeStyle = isActive ? "rgba(56, 242, 214, 0.55)" : "rgba(56, 242, 214, 0.28)";
+    ctx.lineWidth = isActive ? 2.5 : 1.5;
+    ctx.beginPath();
+    ctx.moveTo(sx, sy);
+    ctx.lineTo(sx - 75, sy + 120 + Math.sin(t * 3 + idx) * 8);
+    ctx.moveTo(sx, sy);
+    ctx.lineTo(sx + 75, sy + 120 + Math.cos(t * 3 + idx) * 8);
+    ctx.stroke();
+
+    // Brass & crystal prism housing
+    ctx.translate(sx, sy);
+    ctx.fillStyle = isActive ? "#f2d282" : "#c89b3c";
+    ctx.beginPath();
+    ctx.moveTo(0, -16);
+    ctx.lineTo(14, 0);
+    ctx.lineTo(0, 16);
+    ctx.lineTo(-14, 0);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.beginPath();
+    ctx.arc(0, 0, 5, 0, Math.PI * 2);
+    ctx.fillStyle = "#38f2d6";
+    ctx.fill();
+    ctx.restore();
+  });
+}
+
 let lastTime = performance.now();
 
 function render(now) {
@@ -675,8 +820,9 @@ function render(now) {
   ctx.fillStyle = bgGrad;
   ctx.fillRect(0, 0, width, height);
 
-  // Astrolabe dial rings
+  // Astrolabe dial rings & pocket watch interior
   drawAstrolabeDial(width * 0.5 - pointer.x * 10, height * 0.45 - pointer.y * 10, elapsed);
+  drawPocketWatchInterior(width * 0.5 - pointer.x * 12, height * 0.45 - pointer.y * 12, elapsed);
 
   // Distant silhouette gears
   backdropGears.forEach((g) => {
@@ -725,6 +871,7 @@ function render(now) {
     );
   });
 
+  drawWaveSplitters(elapsed);
   updatePlayer(dt);
   drawPlayer();
 
