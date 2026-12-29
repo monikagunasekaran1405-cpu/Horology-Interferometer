@@ -31,6 +31,23 @@ let soundEnabled = true;
 let parallaxEnabled = true;
 let motesEnabled = true;
 let currentLevel = 1;
+let isPlaying = false;
+
+const keys = { left: false, right: false, jump: false };
+
+const player = {
+  x: 0.16, // normalized X (0..1 of width)
+  y: 200,  // pixel Y
+  vx: 0,
+  vy: 0,
+  w: 28,
+  h: 44,
+  facing: 1,
+  onGround: false,
+  walkCycle: 0,
+  keyAngle: 0,
+  squash: 1,
+};
 
 const levels = [
   { id: 1, name: "I. The Sunken Escapement", desc: "Awaken the outer brass gears and aether channels.", tag: "Unlocked" },
@@ -87,6 +104,26 @@ window.addEventListener("resize", resize);
 window.addEventListener("pointermove", (e) => {
   pointer.targetX = (e.clientX / Math.max(width, 1) - 0.5) * 2;
   pointer.targetY = (e.clientY / Math.max(height, 1) - 0.5) * 2;
+});
+
+window.addEventListener("keydown", (e) => {
+  if (e.code === "ArrowLeft" || e.code === "KeyA") keys.left = true;
+  if (e.code === "ArrowRight" || e.code === "KeyD") keys.right = true;
+  if (e.code === "Space" || e.code === "ArrowUp" || e.code === "KeyW") {
+    if (!keys.jump && isPlaying && player.onGround) {
+      player.vy = -560;
+      player.onGround = false;
+      player.squash = 1.22;
+      playJumpTick();
+    }
+    keys.jump = true;
+  }
+});
+
+window.addEventListener("keyup", (e) => {
+  if (e.code === "ArrowLeft" || e.code === "KeyA") keys.left = false;
+  if (e.code === "ArrowRight" || e.code === "KeyD") keys.right = false;
+  if (e.code === "Space" || e.code === "ArrowUp" || e.code === "KeyW") keys.jump = false;
 });
 
 function playWatchChime() {
@@ -147,6 +184,7 @@ function closeModal() {
 enterBtn.addEventListener("click", () => startLevel(currentLevel));
 
 replayBtn.addEventListener("click", () => {
+  isPlaying = false;
   introOverlay.classList.remove("is-hidden");
   hud.classList.add("hidden");
 });
@@ -188,6 +226,7 @@ instructionsBtn.addEventListener("click", () => {
     "Instructions",
     `
     <p><strong>Objective:</strong> Restore the Great Pocket Watch by synchronizing its brass gears and guiding luminous aether-water through the interferometer.</p>
+    <p><strong>Movement:</strong> Use <strong>A / D</strong> or <strong>Left / Right Arrows</strong> to move, and <strong>W / Up / Space</strong> to jump across metallic platforms.</p>
     <p><strong>Perspective:</strong> Move your cursor to shift the parallax depth across the clockwork chamber.</p>
     <p><strong>Chronos Flow:</strong> Use the HUD slider to slow down or accelerate gear rotation and water currents.</p>
     <p><strong>Restart:</strong> Reset the clockwork cycle at any time from the Main Menu or HUD.</p>
