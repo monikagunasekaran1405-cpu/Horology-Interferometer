@@ -154,10 +154,44 @@ function playWatchChime() {
   }
 }
 
+function playJumpTick() {
+  if (!soundEnabled) return;
+  const AudioCtx = window.AudioContext || window.webkitAudioContext;
+  if (!AudioCtx) return;
+  try {
+    const audio = new AudioCtx();
+    const now = audio.currentTime;
+    const osc = audio.createOscillator();
+    const gain = audio.createGain();
+    osc.type = "triangle";
+    osc.frequency.setValueAtTime(240, now);
+    osc.frequency.exponentialRampToValueAtTime(480, now + 0.09);
+    gain.gain.setValueAtTime(0.06, now);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.12);
+    osc.connect(gain);
+    gain.connect(audio.destination);
+    osc.start(now);
+    osc.stop(now + 0.13);
+  } catch {
+    // Ignore audio errors
+  }
+}
+
+function resetPlayerPosition() {
+  player.x = 0.16;
+  player.y = platforms[0].ry * height - player.h - 40;
+  player.vx = 0;
+  player.vy = 0;
+  player.onGround = false;
+  player.squash = 1;
+}
+
   function startLevel(levelId) {
     currentLevel = levelId;
     const lvl = levels.find((l) => l.id === levelId) || levels[0];
     hudLevelLabel.textContent = `LEVEL ${lvl.name.toUpperCase()}`;
+    isPlaying = true;
+    resetPlayerPosition();
     playWatchChime();
     closeModal();
     introOverlay.classList.add("is-hidden");
@@ -168,6 +202,7 @@ function restartGame() {
   elapsed = 0;
   timeScale = 1;
   speedSlider.value = "1";
+  resetPlayerPosition();
   playWatchChime();
 }
 
@@ -455,6 +490,160 @@ function drawMetallicPlatform(x, y, w, h) {
   ctx.restore();
 }
 
+function updatePlayer(dt) {
+  if (!isPlaying) return;
+
+  const moveDir = (keys.right ? 1 : 0) - (keys.left ? 1 : 0);
+  const accel = 1600;
+  const maxSpeed = 300;
+  const friction = 0.84;
+
+  if (moveDir !== 0) {
+    player.vx += (moveDir * accel * dt) / Math.max(width, 1);
+    player.facing = moveDir;
+  } else {
+    player.vx *= friction;
+  }
+
+  const maxNormVx = maxSpeed / Math.max(width, 1);
+  player.vx = Math.max(-maxNormVx, Math.min(maxNormVx, player.vx));
+
+  // Gravity
+  player.vy += 1350 * dt;
+
+  const prevY = player.y;
+  player.x += player.vx * dt * timeScale;
+  player.y += player.vy * dt;
+
+  // Keep within screen bounds
+  player.x = Math.max(0.03, Math.min(0.97, player.x));
+
+  // Platform collision detection
+  player.onGround = false;
+  const px = player.x * width;
+  const halfW = player.w * 0.45;
+
+  for (const p of platforms) {
+    const platX = p.rx * width;
+    const platY = p.ry * height;
+    const platW = p.rw * width;
+
+    const withinX = px + halfW > platX && px - halfW < platX + platW;
+    const wasAbove = prevY + player.h <= platY + 8;
+    const nowBelowTop = player.y + player.h >= platY;
+
+    if (withinX && player.vy >= 0 && wasAbove && nowBelowTop) {
+      if (player.vy > 180) player.squash = 0.78;
+      player.y = platY - player.h;
+      player.vy = 0;
+      player.onGround = true;
+      break;
+    }
+  }
+
+  // Respawn if fallen into the aether water channel
+  if (player.y > height * 0.86) {
+    resetPlayerPosition();
+    playWatchChime();
+  }
+
+  // Clockwork animations
+  const speedRatio = Math.abs(player.vx * width) / maxSpeed;
+  if (player.onGround && speedRatio > 0.05) {
+    player.walkCycle += dt * (8 + speedRatio * 8) * timeScale;
+  } else if (player.onGround) {
+    player.walkCycle *= 0.85;
+  }
+  player.keyAngle += dt * (2.2 + speedRatio * 6.5) * timeScale;
+  player.squash += (1 - player.squash) * 0.16;
+}
+
+function drawPlayer() {
+  if (!isPlaying) return;
+
+  const px = player.x * width - pointer.x * 38;
+  const py = player.y - pointer.y * 20;
+  const cx = px;
+  const bottomY = py + player.h;
+
+  ctx.save();
+  ctx.translate(cx, bottomY);
+  ctx.scale(player.facing * (2 - player.squash), player.squash);
+
+  const legSwing = player.onGround ? Math.sin(player.walkCycle) * 7 : 4;
+  const armSwing = player.onGround ? -Math.sin(player.walkCycle) * 6 : -5;
+
+  // Wind-up key on back
+  ctx.save();
+  ctx.translate(-12, -26);
+  ctx.rotate(Math.sin(player.keyAngle) * 0.45);
+  ctx.strokeStyle = "#f2d282";
+  ctx.lineWidth = 2.5;
+  ctx.beginPath();
+  ctx.moveTo(0, 0);
+  ctx.lineTo(-9, 0);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.arc(-12, -3, 3.5, 0, Math.PI * 2);
+  ctx.arc(-12, 3, 3.5, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.restore();
+
+  // Legs
+  ctx.strokeStyle = "#8a99ad";
+  ctx.lineWidth = 4;
+  ctx.lineCap = "round";
+  ctx.beginPath();
+  ctx.moveTo(-4, -12);
+  ctx.lineTo(-4 + legSwing, 0);
+  ctx.moveTo(4, -12);
+  ctx.lineTo(4 - legSwing, 0);
+  ctx.stroke();
+
+  // Brass torso
+  const torsoGrad = ctx.createLinearGradient(-10, -32, 10, -12);
+  torsoGrad.addColorStop(0, "#f0cf7b");
+  torsoGrad.addColorStop(1, "#8c5f1c");
+  ctx.fillStyle = torsoGrad;
+  ctx.beginPath();
+  ctx.roundRect(-10, -32, 20, 20, 5);
+  ctx.fill();
+  ctx.strokeStyle = "#f2d282";
+  ctx.lineWidth = 1.2;
+  ctx.stroke();
+
+  // Glowing aether core
+  ctx.beginPath();
+  ctx.arc(1, -22, 4.2, 0, Math.PI * 2);
+  ctx.fillStyle = "#38f2d6";
+  ctx.shadowColor = "#38f2d6";
+  ctx.shadowBlur = 10;
+  ctx.fill();
+  ctx.shadowBlur = 0;
+
+  // Arm
+  ctx.strokeStyle = "#c89b3c";
+  ctx.lineWidth = 3.5;
+  ctx.beginPath();
+  ctx.moveTo(0, -27);
+  ctx.lineTo(armSwing, -16);
+  ctx.stroke();
+
+  // Head / Visor
+  ctx.fillStyle = "#3a4659";
+  ctx.beginPath();
+  ctx.roundRect(-8, -44, 16, 12, 4);
+  ctx.fill();
+  ctx.strokeStyle = "#c89b3c";
+  ctx.stroke();
+
+  // Glowing eye
+  ctx.fillStyle = "#38f2d6";
+  ctx.fillRect(2, -40, 4, 3);
+
+  ctx.restore();
+}
+
 let lastTime = performance.now();
 
 function render(now) {
@@ -535,6 +724,9 @@ function render(now) {
       p.h
     );
   });
+
+  updatePlayer(dt);
+  drawPlayer();
 
   // Drifting golden & aether motes
     if (motesEnabled) {
