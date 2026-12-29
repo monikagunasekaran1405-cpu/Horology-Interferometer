@@ -90,6 +90,7 @@ window.addEventListener("pointermove", (e) => {
 });
 
 function playWatchChime() {
+  if (!soundEnabled) return;
   const AudioCtx = window.AudioContext || window.webkitAudioContext;
   if (!AudioCtx) return;
   try {
@@ -116,15 +117,128 @@ function playWatchChime() {
   }
 }
 
-enterBtn.addEventListener("click", () => {
+  function startLevel(levelId) {
+    currentLevel = levelId;
+    const lvl = levels.find((l) => l.id === levelId) || levels[0];
+    hudLevelLabel.textContent = `LEVEL ${lvl.name.toUpperCase()}`;
+    playWatchChime();
+    closeModal();
+    introOverlay.classList.add("is-hidden");
+    hud.classList.remove("hidden");
+}
+
+function restartGame() {
+  elapsed = 0;
+  timeScale = 1;
+  speedSlider.value = "1";
   playWatchChime();
-  introOverlay.classList.add("is-hidden");
-  hud.classList.remove("hidden");
-});
+}
+
+function openModal(title, htmlContent) {
+  modalTitle.textContent = title;
+  modalBody.innerHTML = htmlContent;
+  modalOverlay.classList.remove("is-hidden");
+}
+
+function closeModal() {
+  modalOverlay.classList.add("is-hidden");
+}
+
+enterBtn.addEventListener("click", () => startLevel(currentLevel));
 
 replayBtn.addEventListener("click", () => {
   introOverlay.classList.remove("is-hidden");
   hud.classList.add("hidden");
+});
+
+hudRestartBtn.addEventListener("click", restartGame);
+restartBtn.addEventListener("click", () => {
+  restartGame();
+  startLevel(1);
+});
+
+soundToggleBtn.addEventListener("click", () => {
+  soundEnabled = !soundEnabled;
+  soundToggleBtn.textContent = `Sound: ${soundEnabled ? "ON" : "OFF"}`;
+  soundToggleBtn.setAttribute("aria-pressed", String(soundEnabled));
+  if (soundEnabled) playWatchChime();
+});
+
+levelSelectBtn.addEventListener("click", () => {
+  const html = levels
+    .map(
+      (l) => `
+      <div class="level-item" data-level="${l.id}">
+        <div>
+          <strong>${l.name}</strong>
+          <small>${l.desc}</small>
+        </div>
+        <span class="level-tag">${l.tag}</span>
+      </div>`
+    )
+    .join("");
+  openModal("Level Select", html);
+  modalBody.querySelectorAll(".level-item").forEach((el) => {
+    el.addEventListener("click", () => startLevel(Number(el.dataset.level)));
+  });
+});
+
+instructionsBtn.addEventListener("click", () => {
+  openModal(
+    "Instructions",
+    `
+    <p><strong>Objective:</strong> Restore the Great Pocket Watch by synchronizing its brass gears and guiding luminous aether-water through the interferometer.</p>
+    <p><strong>Perspective:</strong> Move your cursor to shift the parallax depth across the clockwork chamber.</p>
+    <p><strong>Chronos Flow:</strong> Use the HUD slider to slow down or accelerate gear rotation and water currents.</p>
+    <p><strong>Restart:</strong> Reset the clockwork cycle at any time from the Main Menu or HUD.</p>
+    `
+  );
+});
+
+settingsBtn.addEventListener("click", () => {
+  openModal(
+    "Settings",
+    `
+    <div class="setting-row">
+      <span>Sound Effects</span>
+      <button id="modal-sound-btn" class="btn-ghost" type="button">${soundEnabled ? "ON" : "OFF"}</button>
+    </div>
+    <div class="setting-row">
+      <span>Parallax Depth</span>
+      <button id="modal-parallax-btn" class="btn-ghost" type="button">${parallaxEnabled ? "ON" : "OFF"}</button>
+    </div>
+    <div class="setting-row">
+      <span>Ambient Aether Motes</span>
+      <button id="modal-motes-btn" class="btn-ghost" type="button">${motesEnabled ? "ON" : "OFF"}</button>
+    </div>
+    `
+  );
+
+  document.getElementById("modal-sound-btn").addEventListener("click", (e) => {
+    soundEnabled = !soundEnabled;
+    e.target.textContent = soundEnabled ? "ON" : "OFF";
+    soundToggleBtn.textContent = `Sound: ${soundEnabled ? "ON" : "OFF"}`;
+    soundToggleBtn.setAttribute("aria-pressed", String(soundEnabled));
+  });
+
+  document.getElementById("modal-parallax-btn").addEventListener("click", (e) => {
+    parallaxEnabled = !parallaxEnabled;
+    e.target.textContent = parallaxEnabled ? "ON" : "OFF";
+    if (!parallaxEnabled) {
+      pointer.targetX = 0;
+      pointer.targetY = 0;
+    }
+  });
+
+  document.getElementById("modal-motes-btn").addEventListener("click", (e) => {
+    motesEnabled = !motesEnabled;
+    e.target.textContent = motesEnabled ? "ON" : "OFF";
+  });
+});
+
+modalCloseBtn.addEventListener("click", closeModal);
+modalOverlay.addEventListener("click", (e) => {
+  if (e.target === modalOverlay) closeModal();
 });
 
 speedSlider.addEventListener("input", (e) => {
@@ -310,8 +424,13 @@ function render(now) {
   elapsed += dt * timeScale;
 
   // Smooth pointer parallax
-  pointer.x += (pointer.targetX - pointer.x) * 0.06;
-  pointer.y += (pointer.targetY - pointer.y) * 0.06;
+  if (parallaxEnabled) {
+    pointer.x += (pointer.targetX - pointer.x) * 0.06;
+    pointer.y += (pointer.targetY - pointer.y) * 0.06;
+  } else {
+    pointer.x += (0 - pointer.x) * 0.08;
+    pointer.y += (0 - pointer.y) * 0.08;
+  }
 
   // Atmospheric clockwork chamber backdrop
   const bgGrad = ctx.createRadialGradient(
@@ -379,19 +498,21 @@ function render(now) {
   });
 
   // Drifting golden & aether motes
-  motes.forEach((m) => {
-    m.y -= m.speedY * dt * timeScale;
-    if (m.y < -0.05) m.y = 1.05;
-    const mx = (m.x * width + Math.sin(elapsed + m.drift) * 18) - pointer.x * 42;
-    const my = m.y * height - pointer.y * 28;
+    if (motesEnabled) {
+      motes.forEach((m) => {
+        m.y -= m.speedY * dt * timeScale;
+        if (m.y < -0.05) m.y = 1.05;
+        const mx = (m.x * width + Math.sin(elapsed + m.drift) * 18) - pointer.x * 42;
+        const my = m.y * height - pointer.y * 28;
 
-    ctx.beginPath();
-    ctx.arc(mx, my, m.r, 0, Math.PI * 2);
-    ctx.fillStyle = m.aether ? "rgba(56, 242, 214, 0.55)" : "rgba(242, 210, 130, 0.5)";
-    ctx.fill();
-  });
+      ctx.beginPath();
+      ctx.arc(mx, my, m.r, 0, Math.PI * 2);
+      ctx.fillStyle = m.aether ? "rgba(56, 242, 214, 0.55)" : "rgba(242, 210, 130, 0.5)";
+      ctx.fill();
+    });
+}
 
-  requestAnimationFrame(render);
+requestAnimationFrame(render);
 }
 
 resize();
